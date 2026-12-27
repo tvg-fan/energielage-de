@@ -1,0 +1,123 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Energielage Deutschland",
+        "description": "Ruft Daten der Energy-Charts-API (Fraunhofer ISE) ab. Es ist keine Anmeldung nötig. Die Historie ab 2024 lädt danach mehrere Stunden im Hintergrund."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Bereits eingerichtet."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "last": {
+        "name": "Last"
+      },
+      "residuallast": {
+        "name": "Residuallast"
+      },
+      "saldo": {
+        "name": "Saldo Import minus Export"
+      },
+      "anteil_erneuerbare": {
+        "name": "Anteil Erneuerbare an der Last"
+      },
+      "datenstand": {
+        "name": "Datenstand"
+      },
+      "wind_an_land": {
+        "name": "Wind an Land"
+      },
+      "wind_auf_see": {
+        "name": "Wind auf See"
+      },
+      "solar": {
+        "name": "Solar"
+      },
+      "biomasse": {
+        "name": "Biomasse"
+      },
+      "wasserkraft": {
+        "name": "Wasserkraft"
+      },
+      "braunkohle": {
+        "name": "Braunkohle"
+      },
+      "steinkohle": {
+        "name": "Steinkohle"
+      },
+      "erdgas": {
+        "name": "Erdgas"
+      },
+      "speicher": {
+        "name": "Speicher"
+      },
+      "sonstige": {
+        "name": "Sonstige"
+      },
+      "auslastung_48h": {
+        "name": "Auslastung Wind und Solar 48 h"
+      },
+      "dunkelflaute_stufe": {
+        "name": "Dunkelflaute Stufe"
+      },
+      "dunkelflaute_ausblick": {
+        "name": "Dunkelflaute Ausblick"
+      },
+      "import": {
+        "name": "Import"
+      },
+      "export": {
+        "name": "Export"
+      },
+      "austausch_at": {
+        "name": "Austausch Österreich"
+      },
+      "austausch_be": {
+        "name": "Austausch Belgien"
+      },
+      "austausch_cz": {
+        "name": "Austausch Tschechien"
+      },
+      "austausch_dk": {
+        "name": "Austausch Dänemark"
+      },
+      "austausch_fr": {
+        "name": "Austausch Frankreich"
+      },
+      "austausch_lu": {
+        "name": "Austausch Luxemburg"
+      },
+      "austausch_nl": {
+        "name": "Austausch Niederlande"
+      },
+      "austausch_no": {
+        "name": "Austausch Norwegen"
+      },
+      "austausch_pl": {
+        "name": "Austausch Polen"
+      },
+      "austausch_se": {
+        "name": "Austausch Schweden"
+      },
+      "austausch_ch": {
+        "name": "Austausch Schweiz"
+      }
+    },
+    "number": {
+      "schwelle_dunkelflaute": {
+        "name": "Schwelle Dunkelflaute"
+      },
+      "schwelle_angespannt": {
+        "name": "Schwelle angespannt"
+      }
+    },
+    "calendar": {
+      "dunkelflauten": {
+        "name": "Dunkelflauten"
+      }
+    }
+  }
+}

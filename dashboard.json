@@ -1,0 +1,10 @@
+{
+  "views": [
+    {"title": "Übersicht", "path": "start", "type": "panel", "cards": [{"type": "custom:energielage-card", "view": "start"}]},
+    {"title": "Energiemix", "path": "energiemix", "type": "panel", "subview": true, "back_path": "/energielage-deutschland/start", "cards": [{"type": "custom:energielage-card", "view": "energiemix"}]},
+    {"title": "Import und Export", "path": "handel", "type": "panel", "subview": true, "back_path": "/energielage-deutschland/start", "cards": [{"type": "custom:energielage-card", "view": "handel"}]},
+    {"title": "Dunkelflaute", "path": "dunkelflaute", "type": "panel", "subview": true, "back_path": "/energielage-deutschland/start", "cards": [{"type": "custom:energielage-card", "view": "dunkelflaute"}]},
+    {"title": "Statistik", "path": "statistik", "type": "panel", "subview": true, "back_path": "/energielage-deutschland/start", "cards": [{"type": "custom:energielage-card", "view": "statistik"}]},
+    {"title": "Methodik", "path": "methodik", "type": "panel", "subview": true, "back_path": "/energielage-deutschland/start", "cards": [{"type": "custom:energielage-card", "view": "methodik"}]}
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "entity": {
+    "sensor": {
+      "last": {
+        "default": "mdi:transmission-tower"
+      },
+      "residuallast": {
+        "default": "mdi:chart-bell-curve"
+      },
+      "import": {
+        "default": "mdi:transmission-tower-import"
+      },
+      "export": {
+        "default": "mdi:transmission-tower-export"
+      },
+      "saldo": {
+        "default": "mdi:swap-horizontal"
+      },
+      "anteil_erneuerbare": {
+        "default": "mdi:leaf"
+      },
+      "datenstand": {
+        "default": "mdi:clock-outline"
+      },
+      "wind_an_land": {
+        "default": "mdi:wind-turbine"
+      },
+      "wind_auf_see": {
+        "default": "mdi:wind-turbine"
+      },
+      "solar": {
+        "default": "mdi:solar-power"
+      },
+      "biomasse": {
+        "default": "mdi:sprout"
+      },
+      "wasserkraft": {
+        "default": "mdi:hydro-power"
+      },
+      "braunkohle": {
+        "default": "mdi:factory"
+      },
+      "steinkohle": {
+        "default": "mdi:factory"
+      },
+      "erdgas": {
+        "default": "mdi:gas-burner"
+      },
+      "speicher": {
+        "default": "mdi:battery-charging"
+      },
+      "sonstige": {
+        "default": "mdi:dots-horizontal"
+      },
+      "auslastung_48h": {
+        "default": "mdi:weather-windy"
+      },
+      "dunkelflaute_stufe": {
+        "default": "mdi:weather-fog"
+      },
+      "dunkelflaute_ausblick": {
+        "default": "mdi:weather-cloudy-clock"
+      }
+    }
+  }
+}
