@@ -518,18 +518,12 @@ ${this._mix("Importmix", "rechnerische Näherung, ohne Transit", t.imix, 4)}${th
     /* ---------- Quellen ---------- */
     _v_quellen() {
       const want = location.hash.slice(1);
-      if (want && want !== this._shown) {
-        this._shown = want;
-        this._after.push(() => {
-          const el = this._root.getElementById(`q-${want}`);
-          if (el) el.scrollIntoView({ block: "center" });
-        });
-      }
       const row = (a, b) => (b ? `<div><span>${a}</span><p style="margin:0">${b}</p></div>` : "");
       const links = (l) => l.map(link).join(", ");
-      return `${this._top("Quellen")}<div class="grid" style="align-content:start">
+      const tile = ([k, name, what, src, own, method]) => `<section class="t ${want === k ? "c12 hit" : "c6"}"><h2>${want === k ? "Quellen: " : ""}${name}</h2><div class="src">${row("Werte", esc(what))}${row("Abruf über", k === "pruefung" ? "Fester Vergleichswert aus der Pressemitteilung" : `${link("ec")}, CC BY 4.0`)}${row("Ursprung", links(src))}${row("Methode", method && links(method))}${row("Eigene Rechnung", esc(own))}</div></section>`;
+      return `${this._top("Quellen")}<div class="grid" style="align-content:start">${TILES.filter((t) => t[0] === want).map(tile).join("")}
 <section class="t c12"><h2>So kommen die Zahlen hierher</h2><div class="tx">Netzbetreiber und Behörden messen und veröffentlichen die Daten. ${link("ec")} sammelt und bereinigt sie. Dieses Dashboard ruft sie dort ab und rechnet daraus Summen, Anteile und Dunkelflauten.<br>Energy-Charts nennt seine Quellen je Themenbereich, aber nicht für jede einzelne Zahl. Unter „Ursprung“ stehen deshalb die Quellen, die für den Bereich in Frage kommen.</div></section>
-${TILES.map(([k, name, what, src, own, method]) => `<section class="t c6${want === k ? " hit" : ""}" id="q-${k}"><h2>${name}</h2><div class="src">${row("Werte", esc(what))}${row("Abruf über", k === "pruefung" ? "Fester Vergleichswert aus der Pressemitteilung" : `${link("ec")}, CC BY 4.0`)}${row("Ursprung", links(src))}${row("Methode", method && links(method))}${row("Eigene Rechnung", esc(own))}</div></section>`).join("")}
+${TILES.filter((t) => t[0] !== want).map(tile).join("")}
 <section class="t c12"><h2>Woher andere Energieseiten ihre Werte haben</h2><div class="grid">${SITES.map(([name, url, what, src, note]) => `<div class="c6 src" style="align-content:start;border-top:1px solid var(--line);padding-top:10px"><b><a href="${url}" target="_blank" rel="noopener">${esc(name)}</a></b>${row("Werte", esc(what))}${row("Quellen", links(src))}${row("Hinweis", esc(note))}</div>`).join("")}</div><div class="sm">Laut den Angaben der Seiten selbst, bei Electricity Maps laut dem offenen Programmcode. Stand Dezember 2026. Keine der Seiten misst selbst.</div></section>
 <section class="t c12"><h2>Die Ursprungsquellen</h2><div class="src">${ORIGIN.map(([k, t]) => `<div style="grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)"><p style="margin:0">${link(k)}</p><span style="font-weight:600">${esc(t)}</span></div>`).join("")}</div></section>
 </div>${this._foot()}`;
