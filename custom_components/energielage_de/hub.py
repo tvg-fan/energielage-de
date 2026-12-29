@@ -623,7 +623,12 @@ class Hub:
                 "estimated": i in raw.get("est", []),
             }
         if found := self._last_slot("flow", ("france", "austria")):
-            day, i, raw = found
+            day, last, raw = found
+            # Länder melden versetzt: die vollständigste der letzten vier Viertelstunden zählt.
+            i = max(
+                range(last, max(-1, last - 4), -1),
+                key=lambda n: sum(calc.at(raw, s, n) is not None for s in COUNTRIES),
+            )
             flows = {
                 code: mw
                 for series, code in COUNTRIES.items()
