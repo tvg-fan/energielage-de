@@ -338,6 +338,10 @@ td,th{padding:6px 3px}table{font-size:13px}th{font-size:12px}td .dot{margin-righ
     }
     _level(l, text) { return `<span class="lv l${l}"><i>${LEVEL[l][1]}</i>${esc(text || LEVEL[l][0])}</span>`; }
     _fallback() { const p = this._o.progress; return p.offline_since && p.fallback && this._o.smard_days > 0; }
+    _missing() {
+      const m = this._o.now.flow_missing || [];
+      return m.length ? ` <small style="font-weight:600">(teils ohne ${m.map((c) => esc(this._o.countries[c])).join(", ")})</small>` : "";
+    }
     _progress() {
       const p = this._o.progress;
       if (this._fallback()) {
@@ -386,7 +390,7 @@ td,th{padding:6px 3px}table{font-size:13px}th{font-size:12px}td .dot{margin-righ
       const maxv = Math.max(1, ...rows.map((g) => t.gen[g]));
       const when = { day: "heute", week: "diese Woche", month: "diesen Monat" }[p.kind] || "";
       const stale = n.ts && Date.now() / 1000 - n.ts > 3 * 3600;
-      return `<div class="top"><h1>Energielage Deutschland</h1><span class="st">${n.ts ? `Stand ${full(n.ts)}${stale ? " (veraltet)" : ""}${this._fallback() ? ", Ersatzquelle SMARD" : ""}` : "Noch keine Daten"}</span><div class="sp"></div><button class="btn" data-go="statistik">Statistik</button><button class="btn" data-go="methodik">Methodik</button><button class="btn" data-src="">Quellen</button></div>
+      return `<div class="top"><h1>Energielage Deutschland</h1><span class="st">${n.ts ? `Stand ${full(n.ts)}${stale ? " (veraltet)" : ""}${this._fallback() ? ", Ersatzquelle SMARD" : ""}${n.estimated ? ", Wind und Solar: Prognose" : ""}` : "Noch keine Daten"}</span><div class="sp"></div><button class="btn" data-go="statistik">Statistik</button><button class="btn" data-go="methodik">Methodik</button><button class="btn" data-src="">Quellen</button></div>
 ${prog ? `<div class="note">${prog}</div>` : ""}
 <div class="grid start">
 <section class="t c5" data-go="energiemix"><h2>Jetzt<span class="r">${this._src("jetzt")}<button class="go" data-go="energiemix">Verlauf ›</button></span></h2>
@@ -396,7 +400,7 @@ ${this._stack(gen, "Erzeugung jetzt nach Energieträger")}
 <section class="t c7" data-go="energiemix"><h2>Energiemix ${when}<span class="r">${this._seg(["day", "week", "month"])}${this._src("energiemix")}<button class="go" data-go="energiemix">Details ›</button></span></h2>
 <div class="bars">${rows.map((g) => `<span class="n"><i class="dot" style="--c:var(--${g})"></i>${esc(this._name(g))}</span><span class="b" style="--c:var(--${g});width:${((100 * t.gen[g]) / maxv).toFixed(2)}%"></span><span class="v">${num(t.gen[g] / 1000, t.gen[g] < 1e5 ? 1 : 0)} GWh</span><span class="v s">${num((100 * t.gen[g]) / gtot)} %</span>`).join("")}</div>
 <div class="sm">${gtot == null ? "Noch keine Daten für diesen Zeitraum" : `Erzeugt ${energy(gtot)}, Erneuerbare decken ${num(t.re_share, 0)} % der Last`}</div></section>
-<section class="t c7" data-go="handel"><h2>Import und Export ${when}<span class="r">${this._src("handel")}<button class="go" data-go="handel">Nachbarländer ›</button></span></h2>
+<section class="t c7" data-go="handel"><h2>Import und Export ${when}${this._missing()}<span class="r">${this._src("handel")}<button class="go" data-go="handel">Nachbarländer ›</button></span></h2>
 <div class="kp"><div><b>${energy(t.import)}</b><span>Import</span></div><div><b>${energy(t.export)}</b><span>Export</span></div><div><b>${energy(t.net == null ? null : Math.abs(t.net))}</b><span>${net(t.net)}</span></div></div>
 ${this._mix("Importmix", "rechnerische Näherung, ohne Transit", t.imix, 4)}${this._mix("Exportmix", "rechnerische Näherung, ohne Transit", t.xmix, 4)}</section>
 <section class="t c5" data-go="dunkelflaute"><h2>Dunkelflaute<span class="r">${this._src("dunkelflaute")}<button class="go" data-go="dunkelflaute">Kalender ›</button></span></h2>
@@ -507,7 +511,7 @@ ${this._mix("Importmix", "rechnerische Näherung, ohne Transit", t.imix, 4)}${th
     _v_methodik() {
       const { o, k } = this._data, pr = o.progress;
       const ok = k.complete && k.coverage > 99 && k.coverage_flow > 99;
-      const why = { solar: "Destatis zählt nur Netzeinspeisung, ohne Eigenverbrauch der Haushalte.", gas: "Andere Abgrenzung, vor allem bei Kraft-Wärme-Kopplung und Industrie.", hydro: "Andere Abgrenzung kleiner Anlagen und der Pumpspeicher.", total: "Summe der Abweichungen darunter, plus sonstige Quellen." };
+      const why = { solar: "Destatis zählt nur Netzeinspeisung, ohne Eigenverbrauch der Haushalte.", gas: "Andere Abgrenzung, vor allem bei Kraft-Wärme-Kopplung und Industrie.", hydro: "Andere Abgrenzung kleiner Anlagen und der Pumpspeicher.", import: "Hier wird je Grenze und Viertelstunde saldiert, die Statistik zählt gleichzeitige Flüsse in beide Richtungen.", export: "Wie beim Import.", total: "Summe der Abweichungen darunter, plus sonstige Quellen." };
       return `${this._top("Methodik und Prüfung", "", "pruefung")}<div class="grid" style="align-content:start">
 <section class="t c7"><h2>Prüfung: 3. Quartal 2026 gegen Destatis</h2>${ok ? "" : `<div class="note" style="background:var(--soft)">Vorläufig: Die Daten dieses Quartals sind noch nicht vollständig (Erzeugung ${num(k.coverage)} %, Grenzflüsse ${num(k.coverage_flow)} %).</div>`}<div class="scroll"><table><thead><tr><th>Größe</th><th>Destatis</th><th>Eigen</th><th>Differenz</th><th>Ziel</th></tr></thead><tbody>${k.rows.map((r) => `<tr><td>${esc(r.name.replace(" (physikalisch)", "").replace("Einspeisung gesamt", "Gesamt"))}</td><td>${num(r.ref)}</td><td>${r.own ? num(r.own, 2) : "–"}</td><td><b>${r.own ? `${r.diff > 0 ? "+" : ""}${num(r.diff)} %` : "–"}</b></td><td>${r.goal == null ? "–" : !r.own ? `±${num(r.goal, 0)} %` : `${Math.abs(r.diff) <= r.goal ? "✓" : "✕"} ±${num(r.goal, 0)} %`}</td></tr>`).join("")}</tbody></table></div>
 <div class="tx sm"><p>Quelle: <a href="${esc(k.url)}" target="_blank" rel="noopener">Destatis, Pressemitteilung 421 vom Dezember 2026</a>, vorläufige Werte. Import und Export physikalisch, Mengen in TWh (1 TWh = 1 Mrd. kWh). „Eigen“ ist die Berechnung dieses Dashboards, „Ziel“ die höchste zulässige Abweichung.</p><p>Mögliche Gründe für Abweichungen:</p><ul>${Object.entries(why).map(([a, b]) => `<li>${esc((k.rows.find((r) => r.key === a) || {}).name)}: ${b}</li>`).join("")}</ul></div></section>
@@ -523,6 +527,7 @@ ${this._mix("Importmix", "rechnerische Näherung, ohne Transit", t.imix, 4)}${th
 <li><b>Kalender:</b> Ein Tag bekommt eine Stufe, wenn mindestens 6 seiner Stunden dazugehören. Der rote Punkt markiert Tage mit einem Tagesmittel unter ${pct(o.low)} %, die keine 48 Stunden erreichen.</li>
 <li><b>Schwellen ändern:</b> in Home Assistant über die beiden Zahlen „Schwelle Dunkelflaute“ und „Schwelle angespannt“.</li>
 <li><b>Ersatzquelle SMARD:</b> Antwortet Energy-Charts nicht, kommen die Werte von der Bundesnetzagentur. Ein Tag stammt immer ganz aus einer Quelle, und Energy-Charts ersetzt die Werte, sobald es wieder erreichbar ist. SMARD kennt den Strommix der Nachbarn nur für Österreich und Luxemburg, der Rest steht als „Unbekannt“. Die installierte Leistung gibt es dort nur zum 1. Januar. Im laufenden Jahr fehlt deshalb der Zubau, und die Auslastung fällt etwas zu hoch aus.${o.caps_smard ? " <b>Das gilt gerade.</b>" : ""}</li>
+<li><b>Lücken bei SMARD:</b> Fehlen dort in den letzten Tagen Messwerte für Wind und Solar, steht vorläufig die Day-Ahead-Prognose der Netzbetreiber. Die Startansicht weist darauf hin, und Messwerte ersetzen sie, sobald sie veröffentlicht sind.</li>
 </ul></div></section></div>${this._foot()}`;
     }
 

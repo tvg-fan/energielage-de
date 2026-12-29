@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from custom_components.energielage_de import calc, smard
-from custom_components.energielage_de.api import ApiError, NoData
+from custom_components.energielage_de.api import NoData
 
 DAY = date(2026, 12, 22)
 T0 = calc.day_start(DAY) * 1000
@@ -61,13 +61,37 @@ def test_gap_in_one_source_blanks_the_mix():
 
 
 def test_missing_series():
-    """Eine fehlende Reihe ist für Deutschland ein Fehler, für Nachbarn nicht."""
+    """Eine Reihe, die SMARD noch nicht hat, ist eine Lücke und hält den Rest nicht auf."""
     c = client(lambda i, r, res, s: None if i == 1225 else week(10)(s))
-    with pytest.raises(ApiError, match="wind_offshore"):
-        asyncio.run(c.dataset("de", DAY, DAY))
-    assert "wind_offshore" not in {s["id"] for s in asyncio.run(c.dataset("at", DAY, DAY))["series"]}
+    raw = calc.parse_payload(asyncio.run(c.dataset("de", DAY, DAY)))[DAY]
+    assert calc.slot_mix(raw, 0) == {}
+    assert calc.at(raw, "load", 0) == 40
     with pytest.raises(NoData):
         asyncio.run(client(lambda *a: None).dataset("de", DAY, DAY))
+
+
+def test_forecast_fills_wind_and_solar():
+    """Prognose nur, wo die übrigen Träger gemessen sind, und als Schätzung vermerkt."""
+
+    def answer(i, r, res, s):
+        if i in (1225, 4067, 4068, 4359):
+            return None
+        if i in smard.FORECAST.values():
+            return week(100)(s)
+        rows = week(1_000)(s)
+        return [[t, v if t < T0 + 10 * 900_000 else None] for t, v in rows]
+
+    payload = asyncio.run(client(answer).dataset("de", DAY, DAY, fill=True))
+    days = calc.parse_payload(payload)
+    calc.mark_estimated(days, payload["estimated"])
+    raw = days[DAY]
+    assert raw["est"] == list(range(10))
+    assert calc.at(raw, "wind_onshore", 9) == 400
+    assert calc.at(raw, "wind_onshore", 10) is None
+    assert calc.at(raw, "residual_load", 0) == 4000 - 1200
+    raw["src"] = "smard"
+    measured = {"iv": 15, "src": "smard", "k": {"wind_onshore": [500.0] * 5 + [None] * 91}}
+    assert calc.merge_raw(raw, measured)["est"] == [5, 6, 7, 8, 9]
 
 
 def test_flow_sign():

@@ -63,6 +63,7 @@ REGIONS = {"de": "DE", "at": "AT", "lu": "LU"}
 DATASETS = ("de", "flow", "at", "lu")
 
 Block = dict[int, float | None]
+WEATHER = ("wind_onshore", "wind_offshore", "solar")
 
 
 def week_start(day: date) -> date:
@@ -84,6 +85,28 @@ def _payload(rows: dict[int, dict[str, float | None]], keys: list[str]) -> dict[
             for ts, v in sorted(rows.items())
         ],
     }
+
+
+def fill_weather(blocks: dict[str, Block], forecast: dict[str, Block]) -> set[int]:
+    """Ersetzt fehlende Werte für Wind und Solar durch die Day-Ahead-Prognose.
+
+    Nur in Viertelstunden, für die alle übrigen Energieträger gemessen vorliegen.
+    Gibt die betroffenen Zeitpunkte zurück.
+    """
+    rest = [b for k, b in blocks.items() if k not in WEATHER and k not in LOAD]
+    filled = set()
+    for ts in {t for b in rest for t in b}:
+        if any(b.get(ts) is None for b in rest):
+            continue
+        gaps = [k for k in WEATHER if blocks[k].get(ts) is None]
+        if not gaps or any(forecast[k].get(ts) is None for k in gaps):
+            continue
+        for k in gaps:
+            blocks[k][ts] = forecast[k][ts]
+        if blocks["residual_load"].get(ts) is None and blocks["load"].get(ts) is not None:
+            blocks["residual_load"][ts] = blocks["load"][ts] - sum(blocks[k][ts] for k in WEATHER)
+        filled.add(ts)
+    return filled
 
 
 def generation_payload(blocks: dict[str, Block], strict: bool) -> dict[str, Any]:
@@ -179,8 +202,14 @@ class SmardClient:
             ts: v for part in parts if part for ts, v in part.items() if a <= ts < b
         }
 
-    async def dataset(self, ds: str, first: date, last: date) -> dict[str, Any]:
-        """Erzeugung und Last eines Landes oder die Grenzflüsse."""
+    async def dataset(
+        self, ds: str, first: date, last: date, fill: bool = False
+    ) -> dict[str, Any]:
+        """Erzeugung und Last eines Landes oder die Grenzflüsse.
+
+        Einzelne Reihen kann SMARD verspätet veröffentlichen, sie bleiben dann Lücken.
+        Mit `fill` ersetzt die Day-Ahead-Prognose fehlende Werte für Wind und Solar.
+        """
         if ds == "flow":
             idents = [i for pair in FLOWS.values() for i in pair]
             got = await asyncio.gather(*(self._range(i, "DE", first, last) for i in idents))
@@ -197,9 +226,15 @@ class SmardClient:
         if not any(series.values()):
             raise NoData(f"SMARD {ds}: keine Daten")
         if ds == "de":
-            if missing := [k for k, b in series.items() if not b]:
-                raise ApiError(f"SMARD: Reihen fehlen: {', '.join(missing)}")
-            return generation_payload(series, strict=True)
+            filled: set[int] = set()
+            if fill and any(None in series[k].values() or not series[k] for k in WEATHER):
+                fc = await asyncio.gather(
+                    *(self._range(FORECAST[k], "DE", first, last) for k in WEATHER)
+                )
+                filled = fill_weather(series, dict(zip(WEATHER, fc)))
+            payload = generation_payload(series, strict=True)
+            payload["estimated"] = sorted(filled)
+            return payload
         # Nicht jedes Nachbarland hat jeden Energieträger.
         return generation_payload({k: b for k, b in series.items() if b}, strict=False)
 

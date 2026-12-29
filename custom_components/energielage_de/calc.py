@@ -94,7 +94,21 @@ def merge_raw(old: RawDay | None, new: RawDay) -> RawDay:
             keys[key] = values
         else:
             keys[key] = [b if b is not None else a for a, b in zip(prev, values)]
-    return {**new, "k": keys}
+    out = {**new, "k": keys}
+    # Behaltene Schätzwerte bleiben als solche erkennbar.
+    wind = new["k"].get("wind_onshore") or []
+    kept = [i for i in old.get("est", []) if i >= len(wind) or wind[i] is None]
+    if kept:
+        out["est"] = sorted({*kept, *new.get("est", [])})
+    return out
+
+
+def mark_estimated(days: dict[date, RawDay], stamps: list[int]) -> None:
+    """Vermerkt je Tag die Viertelstunden, in denen Wind und Solar Prognosewerte sind."""
+    for ts in stamps:
+        day = day_of(ts / 1000)
+        if day in days:
+            days[day].setdefault("est", []).append((ts // 1000 - day_start(day)) // SLOT)
 
 
 def filled(raw: RawDay) -> float:
@@ -253,6 +267,7 @@ def aggregate_day(
         "re_load": round(re_load, 1),
         "re_base": round(re_base, 1),
         "smard": smard,
+        "est": len([i for i in (de or {}).get("est", []) if i < stop]),
         "slots": n,
         "n_load": n_load,
         "n_gen": n_gen,
@@ -284,6 +299,7 @@ def sum_days(rows: list[dict[str, Any]]) -> dict[str, Any]:
         100 * out["re_load"] / out["re_base"] if out["re_base"] > 0 else None
     )
     out["days"] = len(rows)
+    out["est"] = sum(r.get("est", 0) for r in rows)
     out["smard_days"] = sum(1 for r in rows if r.get("smard"))
     return out
 

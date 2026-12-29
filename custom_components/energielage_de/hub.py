@@ -52,6 +52,7 @@ FORECAST_S = 3 * 60 * 60
 CAPS_S = 24 * 60 * 60
 FALLBACK_AFTER = 2  # Fehlversuche in Folge, bis die Ersatzquelle übernimmt
 SMARD_PAUSE_S = 2
+SMARD_DEEP_S = 6 * 60 * 60  # so oft wird die ganze letzte Woche nachgeladen
 LEVELS = {0: "keine Daten", 1: "unauffällig", 2: "angespannt", 3: "Dunkelflaute"}
 
 DATASETS = {"de": ("public_power", "de"), "flow": ("cbpf", "de")} | {
@@ -400,6 +401,7 @@ class Hub:
             if src:
                 for raw in parsed.values():
                     raw["src"] = src
+                calc.mark_estimated(parsed, payload.get("estimated", []))
             merged = {
                 d: calc.merge_raw(self.store.get_raw(ds, d), raw)
                 for d, raw in parsed.items()
@@ -426,8 +428,14 @@ class Hub:
                 min(start, date.fromisoformat(last) - timedelta(days=1)),
                 today - timedelta(days=31),
             )
+        # SMARD reicht Werte teils erst nach Tagen nach.
+        deep = self._due(f"sm_deep:{ds}", SMARD_DEEP_S)
+        if deep:
+            start = min(start, today - timedelta(days=7))
         self._last[f"sm:{ds}"] = time()
         days = await self._smard_store(ds, start, today)
+        if deep:
+            self._last[f"sm_deep:{ds}"] = time()
         if days:
             await self.hass.async_add_executor_job(
                 self.store.set_meta, meta, today.isoformat()
@@ -442,7 +450,8 @@ class Hub:
 
     async def _smard_store(self, ds: str, first: date, last: date) -> list[date]:
         try:
-            payload = await self.smard.dataset(ds, first, last)
+            week_ago = datetime.now(TZ).date() - timedelta(days=7)
+            payload = await self.smard.dataset(ds, first, last, fill=last >= week_ago)
         except NoData:
             return []
         days = await self._save_payload(ds, payload, "smard")
@@ -611,6 +620,7 @@ class Hub:
                 "load": calc.at(raw, "load", i),
                 "residual": calc.at(raw, "residual_load", i),
                 "re_share": calc.at(raw, "renewable_share_of_load", i),
+                "estimated": i in raw.get("est", []),
             }
         if found := self._last_slot("flow", ("france", "austria")):
             day, i, raw = found
@@ -624,6 +634,7 @@ class Hub:
             now |= {
                 "flow_ts": calc.day_start(day) + i * SLOT,
                 "flows": flows,
+                "flow_missing": [c for c in COUNTRIES.values() if c not in flows],
                 "import": imp,
                 "export": exp,
                 "net": imp - exp,

@@ -28,6 +28,7 @@ Der erste Abruf der Historie dauert mehrere Stunden, weil die Schnittstelle nur 
 
 Nach zwei Fehlversuchen bei Energy-Charts holt die Integration Erzeugung, Last, physikalische Grenzflüsse, installierte Leistung und Day-Ahead-Prognose von SMARD, auch die Historie. Ein Tag stammt immer ganz aus einer Quelle. Sobald Energy-Charts wieder antwortet, ersetzen dessen Werte die von SMARD.
 
+- Fehlen bei SMARD in den letzten Tagen Messwerte für Wind und Solar, steht vorläufig die Day-Ahead-Prognose, sichtbar gekennzeichnet. Messwerte ersetzen sie später.
 - Den Strommix der Nachbarn hat SMARD nur für Österreich und Luxemburg. Der übrige Importmix steht als „Unbekannt“.
 - Die installierte Leistung nennt SMARD zum 1. Januar. Zwischen zwei Jahren wird linear gerechnet, im laufenden Jahr fehlt der Zubau. Die Auslastung fällt dann etwas zu hoch aus.
 
@@ -37,4 +38,4 @@ Die Ansicht „Quellen“ listet je Kachel, woher die Werte stammen und was selb
 
 ## Tests
 
-`pytest tests` prüft Zeitumstellung, Energie, Import und Export, Lücken, das 48-Stunden-Fenster das Verhalten bei zu vielen Anfragen und die Umrechnung der SMARD-Daten.
+`pytest tests` prüft Zeitumstellung, Energie, Import und Export, Lücken, das 48-Stunden-Fenster, das Verhalten bei zu vielen Anfragen und die Umrechnung der SMARD-Daten.
