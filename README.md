@@ -26,6 +26,8 @@ Der erste Abruf der Historie dauert mehrere Stunden, weil die Schnittstelle nur 
 
 Die Ansicht „Methodik“ vergleicht das 3. Quartal 2026 mit den Zahlen des Statistischen Bundesamts und zeigt die Abweichungen.
 
+Die Ansicht „Quellen“ listet je Kachel, woher die Werte stammen und was selbst gerechnet ist.
+
 ## Tests
 
 `pytest tests` prüft Zeitumstellung, Energie, Import und Export, Lücken, das 48-Stunden-Fenster und das Verhalten bei zu vielen Anfragen.

@@ -6,7 +6,7 @@ from datetime import date
 from zoneinfo import ZoneInfo
 
 DOMAIN = "energielage_de"
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 TZ = ZoneInfo("Europe/Berlin")
 
 API_BASE = "https://api.energy-charts.info/v2"

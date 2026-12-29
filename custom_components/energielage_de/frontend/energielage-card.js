@@ -1,5 +1,5 @@
 /* Energielage Deutschland: Dashboard-Karte
- * Eine Karte, sechs Ansichten: start, energiemix, handel, dunkelflaute, statistik, methodik.
+ * Eine Karte, sieben Ansichten: start, energiemix, handel, dunkelflaute, statistik, methodik, quellen.
  * Daten: energy-charts.info (Fraunhofer ISE), CC BY 4.0, über die Integration energielage_de. */
 (() => {
   "use strict";
@@ -46,7 +46,15 @@
     if (p.kind === "month") return dayText(p.first, { month: "long", year: "numeric" });
     return p.first.slice(0, 4);
   };
-  const net = (mw) => (mw >= 0 ? "Netto-Import" : "Netto-Export");
+  /* Ohne einen einzigen Messwert ist eine Summe unbekannt, nicht null. */
+  const known = (t) => {
+    if (!t) return t;
+    if (!t.n_gen) t.gen_total = null;
+    if (!t.n_load) { t.load = null; t.residual = null; }
+    if (!t.n_flow) { t.import = null; t.export = null; t.net = null; }
+    return t;
+  };
+  const net = (mw) => (mw == null ? "Saldo" : mw >= 0 ? "Netto-Import" : "Netto-Export");
 
   const CSS = `
 :host{display:block;font-family:'Plus Jakarta Sans',system-ui,sans-serif}
@@ -116,6 +124,7 @@ button:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--wind_onsho
 .yr .cell{height:26px;width:100%;padding:0;font-size:11px}.yr span{color:var(--dim)}
 .key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px;font-weight:600;color:var(--dim)}
 .key div{display:flex;align-items:center;gap:7px}.key .cell{width:20px;height:18px;font-size:11px}
+.src{display:grid;gap:7px;font-size:14px}.src div{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px}.src span{color:var(--dim);font-weight:700}.src a{color:inherit;font-weight:600}.t.hit{outline:3px solid var(--wind_onshore);outline-offset:-3px}
 .scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
 table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
 th{font-size:13px;color:var(--dim);font-weight:700;text-align:right;padding:6px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -140,6 +149,56 @@ tr[data-ev],tr[data-land]{cursor:pointer}tr.on td{background:var(--soft)}
 .t h2{flex-wrap:wrap}.nav{width:100%}.nav b{flex:1;min-width:0}.lg{grid-template-columns:1fr 1fr;font-size:13px}.seg button{padding:0 11px}.bars{gap:7px 8px}
 td,th{padding:6px 3px}table{font-size:13px}th{font-size:12px}td .dot{margin-right:5px}}
 `;
+
+  /* ---------- Quellen ---------- */
+  const SRC = {
+    ec: ["Energy-Charts (Fraunhofer ISE)", "https://www.energy-charts.info/sources.html?c=DE&l=de"],
+    api: ["Energy-Charts-API", "https://api.energy-charts.info"],
+    unb: ["Übertragungsnetzbetreiber 50Hertz, Amprion, TenneT, TransnetBW", "https://www.netztransparenz.de"],
+    entsoe: ["ENTSO-E Transparency Platform", "https://transparency.entsoe.eu"],
+    eex: ["EEX Transparency", "https://www.eex-transparency.com/power"],
+    bnetza: ["Bundesnetzagentur", "https://www.bundesnetzagentur.de"],
+    smard: ["SMARD (Bundesnetzagentur)", "https://www.smard.de"],
+    mastr: ["Marktstammdatenregister (Bundesnetzagentur)", "https://www.marktstammdatenregister.de"],
+    destatis: ["Statistisches Bundesamt", "https://www.destatis.de/DE/Presse/Pressemitteilungen/2026/12/PD26_421_43312.html"],
+    agee: ["AGEE-Stat und Bundeswirtschaftsministerium", "https://www.umweltbundesamt.de/themen/klima-energie/erneuerbare-energien/arbeitsgruppe-erneuerbare-energien-statistik"],
+    mockert: ["Mockert et al. 2023, DOI 10.1002/met.2141", "https://doi.org/10.1002/met.2141"],
+    osm: ["OpenStreetMap", "https://www.openstreetmap.org/copyright"],
+    dwd: ["Deutscher Wetterdienst", "https://www.dwd.de"],
+    opsd: ["Open Power System Data", "https://data.open-power-system-data.org"],
+    epex: ["EPEX SPOT", "https://www.epexspot.com"],
+    gie: ["GIE AGSI+", "https://agsi.gie.eu"],
+    freq: ["netzfrequenz.info", "https://www.netzfrequenz.info"],
+    nord: ["Nord Pool", "https://www.nordpoolgroup.com"],
+  };
+  const POWER = ["unb", "entsoe", "eex", "bnetza", "destatis", "agee"];
+  /* Schlüssel, Kachel, gezeigte Werte, Ursprungsquellen, eigene Berechnung */
+  const TILES = [
+    ["jetzt", "Jetzt", "Erzeugung je Energieträger, Verbrauch, Netto-Import", POWER, "Anteil der Erneuerbaren an der Last, Umrechnung in GW"],
+    ["energiemix", "Energiemix", "Erzeugung je Energieträger und Last, je Viertelstunde", POWER, "Summen in GWh, Anteile, Vergleich mit Vorperiode und Vorjahr"],
+    ["handel", "Import und Export", "Physikalische Grenzflüsse je Nachbarland und Erzeugung der Nachbarländer", ["entsoe", "unb"], "Summen für Import und Export, Saldo. Import- und Exportmix sind eine Näherung ohne Transit und keine Messung"],
+    ["dunkelflaute", "Dunkelflaute", "Erzeugung aus Wind und Solar, installierte Leistung, Prognose bis morgen", ["unb", "entsoe", "bnetza"], "Auslastung, 48-Stunden-Mittel, Kalender und Ereignisse. Die 6-%-Grenze stammt aus der Studie, die Stufe „angespannt“ ist eine eigene", ["mockert"]],
+    ["statistik", "Statistik", "Dieselben Daten wie Energiemix, Import und Export und Dunkelflaute, seit 2024", POWER, "Rekorde, Monats- und Jahresvergleich, Dauerlinie der Residuallast"],
+    ["pruefung", "Prüfung (Methodik)", "Stromeinspeisung, Import und Export im 3. Quartal 2026", ["destatis"], "Abweichung der eigenen Summen von der amtlichen Statistik"],
+  ];
+  /* Seite, Adresse, gezeigte Werte, Quellen, Zusatz */
+  const SITES = [
+    ["Energy-Charts", "https://www.energy-charts.info", "Erzeugung, Last, Preise, Grenzflüsse", ["unb", "entsoe", "eex", "bnetza", "destatis", "agee", "epex"], "Fraunhofer ISE, Grundlage dieses Dashboards"],
+    ["stromnetz-live.de", "https://stromnetz-live.de/info", "Live-Daten zu Netz, Erzeugung, Preisen und Speichern", ["entsoe", "ec", "smard", "mastr", "epex", "gie", "freq", "dwd"], "Dunkelflauten kommen auf der Methodikseite nicht vor"],
+    ["Windkraft-Karte (Jan Koch)", "https://windkraft.jankoch.co", "Windräder in Deutschland und ihre Einspeisung", ["mastr", "smard", "dwd", "opsd", "osm"], ""],
+    ["Open Infrastructure Map", "https://openinframap.org/about", "Leitungen, Umspannwerke, Kraftwerke, Pipelines", ["osm"], "Gemeinschaftsdaten, keine amtliche Quelle"],
+    ["Electricity Maps", "https://app.electricitymaps.com", "CO₂-Intensität, Strommix, Preise", ["entsoe", "nord", "ec"], "Für Deutschland: Last und Erzeugung von ENTSO-E, Preise von Nord Pool, installierte Leistung von Fraunhofer ISE. CO₂ mit Importen ist eine eigene Berechnung"],
+  ];
+  const ORIGIN = [
+    ["unb", "Betreiben das Höchstspannungsnetz, messen und melden Last, Einspeisung und Grenzflüsse"],
+    ["entsoe", "Verband der europäischen Netzbetreiber. Veröffentlichung ist nach EU-Verordnung 543/2013 Pflicht"],
+    ["smard", "Amtliche Strommarktdaten für Deutschland"],
+    ["mastr", "Amtliches Register aller Kraftwerke, Windräder, Solaranlagen und Speicher"],
+    ["eex", "Meldungen der Kraftwerksbetreiber zu Erzeugung und Ausfällen"],
+    ["destatis", "Amtliche Statistik der Stromeinspeisung, vierteljährlich"],
+    ["agee", "Amtliche Zeitreihen zu erneuerbaren Energien"],
+  ];
+  const link = (k) => `<a href="${SRC[k][1]}" target="_blank" rel="noopener">${esc(SRC[k][0])}</a>`;
 
   /* ---------- Diagramme ---------- */
   const nice = (max) => {
@@ -228,6 +287,8 @@ td,th{padding:6px 3px}table{font-size:13px}th{font-size:12px}td .dot{margin-righ
         if (run !== this._run) return;
         this._data = Object.fromEntries(keys.map((k, i) => [k, res[i]]));
         this._o = this._data.o;
+        if (this._data.p) known(this._data.p.total);
+        if (this._data.st) Object.values(this._data.st.years).forEach((y) => known(y.total));
         this._render();
       } catch (err) {
         if (run !== this._run) return;
@@ -235,8 +296,8 @@ td,th{padding:6px 3px}table{font-size:13px}th{font-size:12px}td .dot{margin-righ
         this._o = null;
       }
     }
-    _go(view) {
-      history.pushState(null, "", `${this._config.base}/${view}`);
+    _go(view, hash = "") {
+      history.pushState(null, "", `${this._config.base}/${view}${hash ? `#${hash}` : ""}`);
       window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
     }
     _click(e) {
@@ -245,6 +306,7 @@ td,th{padding:6px 3px}table{font-size:13px}th{font-size:12px}td .dot{margin-righ
       const s = this._s;
       let n;
       if (hit("a")) return;
+      if ((n = hit("[data-src]"))) { this._go("quellen", n.dataset.src); return; }
       if ((n = hit("[data-kind]"))) { s.kind = n.dataset.kind; if (this._config.view === "start") s.date = null; this._load(); return; }
       if ((n = hit("[data-nav]"))) {
         if (n.dataset.nav === "0") s.date = null;
@@ -277,6 +339,7 @@ td,th{padding:6px 3px}table{font-size:13px}th{font-size:12px}td .dot{margin-righ
     _level(l, text) { return `<span class="lv l${l}"><i>${LEVEL[l][1]}</i>${esc(text || LEVEL[l][0])}</span>`; }
     _progress() {
       const p = this._o.progress;
+      if (p.offline_since) return `energy-charts.info antwortet seit ${full(p.offline_since)} nicht. Neue Daten kommen von selbst, sobald die Quelle wieder erreichbar ist.`;
       const left = p.de_total - p.de_done, nb = p.neighbours_total - p.neighbours_done;
       if (!left && !nb) return "";
       return left
@@ -284,8 +347,9 @@ td,th{padding:6px 3px}table{font-size:13px}th{font-size:12px}td .dot{margin-righ
         : `Historie der Nachbarländer lädt noch: ${p.neighbours_done} von ${p.neighbours_total} Monatsblöcken. Bis dahin steht beim Importmix teils „Unbekannt“.`;
     }
     _foot() { return `<div class="foot">Daten: <a href="https://www.energy-charts.info" target="_blank" rel="noopener">energy-charts.info</a> (Fraunhofer ISE), CC BY 4.0, eigene Berechnung</div>`; }
-    _top(title, extra = "") {
-      return `<div class="top"><button class="btn back" data-go="start" aria-label="Zurück zur Übersicht">‹ Übersicht</button><h1>${title}</h1><div class="sp"></div>${extra}</div>`;
+    _src(key) { return `<button class="go" data-src="${key}" aria-label="Quellen dieser Kachel">Quellen</button>`; }
+    _top(title, extra = "", src = null) {
+      return `<div class="top"><button class="btn back" data-go="start" aria-label="Zurück zur Übersicht">‹ Übersicht</button><h1>${title}</h1>${src == null ? "" : `<button class="go" data-src="${src}">Quellen</button>`}<div class="sp"></div>${extra}</div>`;
     }
     _periodNav() {
       const p = this._data.p, now = !this._s.date;
@@ -312,20 +376,20 @@ td,th{padding:6px 3px}table{font-size:13px}th{font-size:12px}td .dot{margin-righ
       const maxv = Math.max(1, ...rows.map((g) => t.gen[g]));
       const when = { day: "heute", week: "diese Woche", month: "diesen Monat" }[p.kind] || "";
       const stale = n.ts && Date.now() / 1000 - n.ts > 3 * 3600;
-      return `<div class="top"><h1>Energielage Deutschland</h1><span class="st">${n.ts ? `Stand ${full(n.ts)}${stale ? " (veraltet)" : ""}` : "Noch keine Daten"}</span><div class="sp"></div><button class="btn" data-go="statistik">Statistik</button><button class="btn" data-go="methodik">Methodik</button></div>
+      return `<div class="top"><h1>Energielage Deutschland</h1><span class="st">${n.ts ? `Stand ${full(n.ts)}${stale ? " (veraltet)" : ""}` : "Noch keine Daten"}</span><div class="sp"></div><button class="btn" data-go="statistik">Statistik</button><button class="btn" data-go="methodik">Methodik</button><button class="btn" data-src="">Quellen</button></div>
 ${prog ? `<div class="note">${prog}</div>` : ""}
 <div class="grid start">
-<section class="t c5" data-go="energiemix"><h2>Jetzt<span class="r"><button class="go" data-go="energiemix">Verlauf ›</button></span></h2>
+<section class="t c5" data-go="energiemix"><h2>Jetzt<span class="r">${this._src("jetzt")}<button class="go" data-go="energiemix">Verlauf ›</button></span></h2>
 <div class="kp"><div><b>${n.load == null ? "–" : gw(n.load)}</b><span>Verbrauch</span></div><div><b>${num(n.re_share, 0)} %</b><span>Erneuerbare an der Last</span></div><div><b>${n.net == null ? "–" : gw(Math.abs(n.net))}</b><span>${n.net == null ? "Austausch" : net(n.net)}</span></div></div>
 ${this._stack(gen, "Erzeugung jetzt nach Energieträger")}
-<div class="lg">${groups.map((g) => `<div><i class="dot" style="--c:var(--${g})"></i>${esc(this._name(g))}<b>${gw(gen[g])}</b></div>`).join("")}<div><i class="dot" style="--c:transparent"></i>Erzeugung<b>${gw(gt)}</b></div></div></section>
-<section class="t c7" data-go="energiemix"><h2>Energiemix ${when}<span class="r">${this._seg(["day", "week", "month"])}<button class="go" data-go="energiemix">Details ›</button></span></h2>
+<div class="lg">${groups.map((g) => `<div><i class="dot" style="--c:var(--${g})"></i>${esc(this._name(g))}<b>${gw(gen[g])}</b></div>`).join("")}<div><i class="dot" style="--c:transparent"></i>Erzeugung<b>${gt ? gw(gt) : "–"}</b></div></div></section>
+<section class="t c7" data-go="energiemix"><h2>Energiemix ${when}<span class="r">${this._seg(["day", "week", "month"])}${this._src("energiemix")}<button class="go" data-go="energiemix">Details ›</button></span></h2>
 <div class="bars">${rows.map((g) => `<span class="n"><i class="dot" style="--c:var(--${g})"></i>${esc(this._name(g))}</span><span class="b" style="--c:var(--${g});width:${((100 * t.gen[g]) / maxv).toFixed(2)}%"></span><span class="v">${num(t.gen[g] / 1000, t.gen[g] < 1e5 ? 1 : 0)} GWh</span><span class="v s">${num((100 * t.gen[g]) / gtot)} %</span>`).join("")}</div>
-<div class="sm">Erzeugt ${energy(gtot)}, davon Erneuerbare an der Last ${num(t.re_share, 0)} %</div></section>
-<section class="t c7" data-go="handel"><h2>Import und Export ${when}<span class="r"><button class="go" data-go="handel">Nachbarländer ›</button></span></h2>
-<div class="kp"><div><b>${energy(t.import)}</b><span>Import</span></div><div><b>${energy(t.export)}</b><span>Export</span></div><div><b>${energy(Math.abs(t.net))}</b><span>${net(t.net)}</span></div></div>
+<div class="sm">${gtot == null ? "Noch keine Daten für diesen Zeitraum" : `Erzeugt ${energy(gtot)}, Erneuerbare decken ${num(t.re_share, 0)} % der Last`}</div></section>
+<section class="t c7" data-go="handel"><h2>Import und Export ${when}<span class="r">${this._src("handel")}<button class="go" data-go="handel">Nachbarländer ›</button></span></h2>
+<div class="kp"><div><b>${energy(t.import)}</b><span>Import</span></div><div><b>${energy(t.export)}</b><span>Export</span></div><div><b>${energy(t.net == null ? null : Math.abs(t.net))}</b><span>${net(t.net)}</span></div></div>
 ${this._mix("Importmix", "rechnerische Näherung, ohne Transit", t.imix, 4)}${this._mix("Exportmix", "rechnerische Näherung, ohne Transit", t.xmix, 4)}</section>
-<section class="t c5" data-go="dunkelflaute"><h2>Dunkelflaute<span class="r"><button class="go" data-go="dunkelflaute">Kalender ›</button></span></h2>
+<section class="t c5" data-go="dunkelflaute"><h2>Dunkelflaute<span class="r">${this._src("dunkelflaute")}<button class="go" data-go="dunkelflaute">Kalender ›</button></span></h2>
 <div class="dk"><div style="display:grid;gap:9px">${this._level(d.level || 0)}<div class="sm">Wind und Solar liefern im 48-Stunden-Mittel <b style="color:var(--ink)">${num(d.mean48)} %</b> ihrer installierten Leistung.</div>${this._outlook(d)}</div>${this._mini(c)}</div></section>
 </div>${this._foot()}`;
     }
@@ -356,8 +420,8 @@ ${this._mix("Importmix", "rechnerische Näherung, ohne Transit", t.imix, 4)}${th
       const id = this._chart((w) => this._stackChart(w, p.series, "gen"), 330);
       const cmp = p.running ? " bis zur selben Uhrzeit" : "";
       const line = (name, f, dot = "") => `<tr><td>${dot}${name}</td><td>${energy(f(t))}</td><td>${num((100 * f(t)) / t.gen_total)} %</td><td>${prev ? diff(f(t), f(prev)) : "–"}</td><td>${ya ? diff(f(t), f(ya)) : "–"}</td></tr>`;
-      return `${this._top("Energiemix", this._periodNav())}<div class="grid" style="align-content:start">
-<section class="t c12"><div class="kp k4"><div><b>${energy(t.gen_total)}</b><span>Erzeugung</span></div><div><b>${energy(t.load)}</b><span>Verbrauch (Last)</span></div><div><b>${num(t.re_share)} %</b><span>Erneuerbare an der Last</span></div><div><b>${energy(Math.abs(t.net))}</b><span>${net(t.net)}</span></div></div></section>
+      return `${this._top("Energiemix", this._periodNav(), "energiemix")}<div class="grid" style="align-content:start">
+<section class="t c12"><div class="kp k4"><div><b>${energy(t.gen_total)}</b><span>Erzeugung</span></div><div><b>${energy(t.load)}</b><span>Verbrauch (Last)</span></div><div><b>${num(t.re_share)} %</b><span>Erneuerbare an der Last</span></div><div><b>${energy(t.net == null ? null : Math.abs(t.net))}</b><span>${net(t.net)}</span></div></div></section>
 <section class="t c6"><h2>Verlauf in ${p.series.unit}</h2>${id}<div class="key">${rows.map((g) => `<div><i class="dot" style="--c:var(--${g})"></i>${esc(this._name(g))}</div>`).join("")}<div><i style="width:16px;height:0;border-top:2.5px solid var(--ink)"></i>Last</div></div></section>
 <section class="t c6"><h2>Vergleich</h2><div class="scroll"><table><thead><tr><th>Energieträger</th><th>Menge</th><th>Anteil</th><th>Vorher</th><th>Vorjahr</th></tr></thead><tbody>${rows.slice().reverse().map((g) => line(esc(this._name(g)), (x) => x.gen[g] || 0, `<i class="dot" style="--c:var(--${g})"></i>`)).join("")}${line("<b>Summe</b>", (x) => x.gen_total)}</tbody></table></div><div class="sm">Vorher ab ${dayText(p.prev.first, { day: "numeric", month: "short", year: "numeric" })}, Vorjahr ab ${dayText(p.year_ago.first, { day: "numeric", month: "short", year: "numeric" })}${cmp}. „–“ heißt: noch keine vollständigen Daten.</div></section>
 </div>${this._foot()}`;
@@ -374,8 +438,8 @@ ${this._mix("Importmix", "rechnerische Näherung, ohne Transit", t.imix, 4)}${th
       const detail = l
         ? `<h2>${esc(o.countries[l.code])}: Strommix im Zeitraum</h2>${l.days ? this._mix(`Erzeugung ${energy(sum(l.gen))}`, `Import ${energy(l.imp)}, Export ${energy(l.exp)}`, l.gen) : `<div class="sm">Für diesen Zeitraum sind noch keine Daten geladen.</div>`}`
         : "";
-      return `${this._top("Import und Export", this._periodNav())}<div class="grid" style="align-content:start">
-<section class="t c12"><div class="kp"><div><b>${energy(t.import)}</b><span>Import</span></div><div><b>${energy(t.export)}</b><span>Export</span></div><div><b>${energy(Math.abs(t.net))}</b><span>${net(t.net)}</span></div></div></section>
+      return `${this._top("Import und Export", this._periodNav(), "handel")}<div class="grid" style="align-content:start">
+<section class="t c12"><div class="kp"><div><b>${energy(t.import)}</b><span>Import</span></div><div><b>${energy(t.export)}</b><span>Export</span></div><div><b>${energy(t.net == null ? null : Math.abs(t.net))}</b><span>${net(t.net)}</span></div></div></section>
 <section class="t c6"><h2>Nachbarländer in ${tw ? "TWh" : "GWh"}</h2><table style="table-layout:fixed"><thead><tr><th style="width:26%">Land</th><th style="width:17%">Import</th><th style="width:20%"></th><th style="width:20%"></th><th style="width:17%;text-align:left">Export</th></tr></thead><tbody>${codes.map((c) => `<tr data-land="${c}" tabindex="0" role="button" class="${this._s.land === c ? "on" : ""}" aria-label="Strommix ${esc(o.countries[c])}"><td style="overflow:hidden;text-overflow:ellipsis">${esc(o.countries[c])}</td><td>${val(t.imp[c])}</td><td style="padding-right:1px">${bar(t.imp[c], "imp", true)}</td><td style="padding-left:1px">${bar(t.exp[c], "exp", false)}</td><td style="text-align:left">${val(t.exp[c])}</td></tr>`).join("")}</tbody></table><div class="sm">Tippe auf ein Land, um seinen Strommix zu sehen.</div>${detail}</section>
 <section class="t c6"><h2>Zusammensetzung</h2>${this._mix("Import", energy(t.import), t.imix)}${this._mix("Export", energy(t.export), t.xmix)}<div class="sm">Rechnerische Näherung, ohne Transit: Importmenge je Land mal Strommix des Landes zur selben Viertelstunde. Beim Export gilt der deutsche Mix.</div>
 <h2>Verlauf in ${p.series.unit}</h2>${id}<div class="key"><div><i class="dot" style="--c:var(--imp)"></i>Import</div><div><i class="dot" style="--c:var(--exp)"></i>Export</div></div></section></div>${this._foot()}`;
@@ -400,7 +464,7 @@ ${this._mix("Importmix", "rechnerische Näherung, ohne Transit", t.imix, 4)}${th
       const u = k.outlook;
       const id2 = u ? this._chart((w) => this._cfChart(w, u.cf.map((x) => { const m = u.mean.find((z) => z[0] === x[0]); return [x[0], x[1], m ? m[1] : null]; }), o), 200) : "";
       const ev = c.events.slice().reverse();
-      return `${this._top("Dunkelflaute", `<div class="seg" role="group" aria-label="Jahr">${c.years.slice().reverse().map((x) => `<button data-year="${x}" aria-pressed="${x === y}">${x}</button>`).join("")}</div>`)}
+      return `${this._top("Dunkelflaute", `<div class="seg" role="group" aria-label="Jahr">${c.years.slice().reverse().map((x) => `<button data-year="${x}" aria-pressed="${x === y}">${x}</button>`).join("")}</div>`, "dunkelflaute")}
 <div class="grid" style="align-content:start">
 <section class="t c12"><h2>Kalender ${y}</h2><div class="yr">${cal}</div><div class="key"><div><span class="cell l3">✕</span>Dunkelflaute (unter ${pct(o.low)} %)</div><div><span class="cell l2">!</span>angespannt (unter ${pct(o.tense)} %, eigene Vorstufe)</div><div><span class="cell l1"></span>unauffällig</div><div><span class="cell l1 short"></span>kurze Flaute, 48 Stunden nicht erreicht</div><div><span class="cell l0"></span>keine Daten</div></div></section>
 <section class="t c7"><h2>Auslastung rund um ${dayText(d.day)}</h2>${id}<div class="key"><div><i style="width:16px;border-top:2.5px solid var(--wind_onshore)"></i>Auslastung</div><div><i style="width:16px;border-top:3px solid var(--ink)"></i>48-Stunden-Mittel</div><div><i style="width:16px;border-top:2px dashed var(--l3)"></i>Schwelle</div></div></section>
@@ -421,11 +485,11 @@ ${this._mix("Importmix", "rechnerische Näherung, ohne Transit", t.imix, 4)}${th
       const c2 = this._chart((w) => this._durChart(w, years.map((y) => ({ name: String(y), color: col(y), values: st.years[y].duration.map((v) => v / 1000) }))), 250);
       const rec = [["share_max", "Höchster Anteil Erneuerbarer", "%", 1], ["share_min", "Niedrigster Anteil Erneuerbarer", "%", 1], ["wind_max", "Meiste Windleistung", "GW", 1000], ["solar_max", "Meiste Solarleistung", "GW", 1000], ["load_max", "Höchste Last", "GW", 1000], ["residual_max", "Höchste Residuallast", "GW", 1000], ["net_max", "Größter Netto-Import", "GW", 1000], ["net_min", "Größter Netto-Export", "GW", 1000]];
       const key = years.map((y) => `<div><i class="dot" style="--c:var(--${col(y)})"></i>${y}</div>`).join("");
-      return `${this._top("Statistik")}${this._progress() ? `<div class="note">${this._progress()}</div>` : ""}<div class="grid" style="align-content:start">
-<section class="t c12"><h2>Rekorde seit ${dayText(this._o.first || today(), { month: "long", year: "numeric" })}</h2><div class="kp k4">${rec.map(([k, name, un, div]) => (pk[k] ? `<div><b>${num((k === "net_min" ? -pk[k][0] : pk[k][0]) / div)} ${un}</b><span>${name}<br>${full(pk[k][1])}</span></div>` : "")).join("")}</div></section>
+      return `${this._top("Statistik", "", "statistik")}${this._progress() ? `<div class="note">${this._progress()}</div>` : ""}<div class="grid" style="align-content:start">
+<section class="t c12"><h2>Rekorde${this._o.first ? ` seit ${dayText(this._o.first, { month: "long", year: "numeric" })}` : ""}</h2>${Object.keys(pk).length ? "" : `<div class="sm">Noch keine Daten</div>`}<div class="kp k4">${rec.map(([k, name, un, div]) => (pk[k] ? `<div><b>${num((k === "net_min" ? -pk[k][0] : pk[k][0]) / div)} ${un}</b><span>${name}<br>${full(pk[k][1])}</span></div>` : "")).join("")}</div></section>
 <section class="t c6"><h2>Monatsvergleich in ${unit}</h2><div class="scroll"><div class="seg">${Object.entries(M).map(([k, v]) => `<button data-metric="${k}" aria-pressed="${k === this._s.metric}">${v[0].replace("Erneuerbare an der Last", "Erneuerbare")}</button>`).join("")}</div></div>${c1}<div class="key">${key}</div></section>
 <section class="t c6"><h2>Dauerlinie der Residuallast in GW</h2>${c2}<div class="key">${key}</div><div class="sm">So viele Prozent der Stunden lag die Last abzüglich Wind und Solar mindestens so hoch. Unter null gab es mehr Wind- und Solarstrom als Verbrauch.</div></section>
-<section class="t c12"><h2>Jahre im Vergleich</h2><div class="scroll"><table><thead><tr><th>Jahr</th><th>Erzeugung</th><th>Erneuerbare</th><th>Import</th><th>Export</th><th>Saldo</th><th>Dunkelflauten</th><th>Stunden</th><th>Längste</th><th>Angespannt</th></tr></thead><tbody>${years.slice().reverse().map((y) => { const a = st.years[y], t = a.total; return `<tr><td><b>${y}</b>${t.days < 365 ? ` <span class="sm">(${t.days} Tage)</span>` : ""}</td><td>${energy(t.gen_total)}</td><td>${num(t.re_share)} %</td><td>${energy(t.import)}</td><td>${energy(t.export)}</td><td>${energy(Math.abs(t.net))} ${t.net >= 0 ? "Imp." : "Exp."}</td><td>${a.events}</td><td>${num(a.event_hours, 0)}</td><td>${num(a.longest / 24)} Tage</td><td>${a.tense_days} Tage</td></tr>`; }).join("")}</tbody></table></div></section>
+<section class="t c12"><h2>Jahre im Vergleich</h2><div class="scroll"><table><thead><tr><th>Jahr</th><th>Erzeugung</th><th>Erneuerbare</th><th>Import</th><th>Export</th><th>Saldo</th><th>Dunkelflauten</th><th>Stunden</th><th>Längste</th><th>Angespannt</th></tr></thead><tbody>${years.slice().reverse().map((y) => { const a = st.years[y], t = a.total; return `<tr><td><b>${y}</b>${t.days < 365 ? ` <span class="sm">(${t.days} Tage)</span>` : ""}</td><td>${energy(t.gen_total)}</td><td>${num(t.re_share)} %</td><td>${energy(t.import)}</td><td>${energy(t.export)}</td><td>${energy(t.net == null ? null : Math.abs(t.net))} ${t.net >= 0 ? "Imp." : "Exp."}</td><td>${a.events}</td><td>${num(a.event_hours, 0)}</td><td>${num(a.longest / 24)} Tage</td><td>${a.tense_days} Tage</td></tr>`; }).join("")}</tbody></table></div></section>
 </div>${this._foot()}`;
     }
 
@@ -434,8 +498,8 @@ ${this._mix("Importmix", "rechnerische Näherung, ohne Transit", t.imix, 4)}${th
       const { o, k } = this._data, pr = o.progress;
       const ok = k.complete && k.coverage > 99 && k.coverage_flow > 99;
       const why = { solar: "Destatis zählt nur Netzeinspeisung, ohne Eigenverbrauch der Haushalte.", gas: "Andere Abgrenzung, vor allem bei Kraft-Wärme-Kopplung und Industrie.", hydro: "Andere Abgrenzung kleiner Anlagen und der Pumpspeicher.", total: "Summe der Abweichungen darunter, plus sonstige Quellen." };
-      return `${this._top("Methodik und Prüfung")}<div class="grid" style="align-content:start">
-<section class="t c7"><h2>Prüfung: 3. Quartal 2026 gegen Destatis</h2>${ok ? "" : `<div class="note" style="background:var(--soft)">Vorläufig: Die Daten dieses Quartals sind noch nicht vollständig (Erzeugung ${num(k.coverage)} %, Grenzflüsse ${num(k.coverage_flow)} %).</div>`}<div class="scroll"><table><thead><tr><th>Größe</th><th>Destatis</th><th>Eigen</th><th>Differenz</th><th>Ziel</th></tr></thead><tbody>${k.rows.map((r) => `<tr><td>${esc(r.name.replace(" (physikalisch)", "").replace("Einspeisung gesamt", "Gesamt"))}</td><td>${num(r.ref)}</td><td>${num(r.own, 2)}</td><td><b>${r.diff > 0 ? "+" : ""}${num(r.diff)} %</b></td><td>${r.goal == null ? "–" : `${Math.abs(r.diff) <= r.goal ? "✓" : "✕"} ±${num(r.goal, 0)} %`}</td></tr>`).join("")}</tbody></table></div>
+      return `${this._top("Methodik und Prüfung", "", "pruefung")}<div class="grid" style="align-content:start">
+<section class="t c7"><h2>Prüfung: 3. Quartal 2026 gegen Destatis</h2>${ok ? "" : `<div class="note" style="background:var(--soft)">Vorläufig: Die Daten dieses Quartals sind noch nicht vollständig (Erzeugung ${num(k.coverage)} %, Grenzflüsse ${num(k.coverage_flow)} %).</div>`}<div class="scroll"><table><thead><tr><th>Größe</th><th>Destatis</th><th>Eigen</th><th>Differenz</th><th>Ziel</th></tr></thead><tbody>${k.rows.map((r) => `<tr><td>${esc(r.name.replace(" (physikalisch)", "").replace("Einspeisung gesamt", "Gesamt"))}</td><td>${num(r.ref)}</td><td>${r.own ? num(r.own, 2) : "–"}</td><td><b>${r.own ? `${r.diff > 0 ? "+" : ""}${num(r.diff)} %` : "–"}</b></td><td>${r.goal == null ? "–" : !r.own ? `±${num(r.goal, 0)} %` : `${Math.abs(r.diff) <= r.goal ? "✓" : "✕"} ±${num(r.goal, 0)} %`}</td></tr>`).join("")}</tbody></table></div>
 <div class="tx sm"><p>Quelle: <a href="${esc(k.url)}" target="_blank" rel="noopener">Destatis, Pressemitteilung 421 vom Dezember 2026</a>, vorläufige Werte. Import und Export physikalisch, Mengen in TWh (1 TWh = 1 Mrd. kWh). „Eigen“ ist die Berechnung dieses Dashboards, „Ziel“ die höchste zulässige Abweichung.</p><p>Mögliche Gründe für Abweichungen:</p><ul>${Object.entries(why).map(([a, b]) => `<li>${esc((k.rows.find((r) => r.key === a) || {}).name)}: ${b}</li>`).join("")}</ul></div></section>
 <section class="t c5"><h2>Datenstand</h2><table><tbody><tr><td>Erzeugung und Last</td><td>${o.now.ts ? full(o.now.ts) : "–"}</td></tr><tr><td>Grenzflüsse</td><td>${o.now.flow_ts ? full(o.now.flow_ts) : "–"}</td></tr><tr><td>Historie Deutschland</td><td>${pr.de_done} von ${pr.de_total} Blöcken</td></tr><tr><td>Historie Nachbarländer</td><td>${pr.neighbours_done} von ${pr.neighbours_total} Blöcken</td></tr>${pr.error ? `<tr><td>Letzter Fehler</td><td style="white-space:normal">${esc(pr.error)}</td></tr>` : ""}</tbody></table>
 <h2>Quellen</h2><div class="tx sm"><p>Viertelstundenwerte der Energy-Charts-API des Fraunhofer ISE (Erzeugung, Last, physikalische Grenzflüsse, installierte Leistung, Prognose), Lizenz CC BY 4.0.</p><p>Deutschland wird alle 15 Minuten abgerufen, die Nachbarländer stündlich. Die Werte sind vorläufig und werden später teils korrigiert.</p></div></section>
@@ -449,6 +513,26 @@ ${this._mix("Importmix", "rechnerische Näherung, ohne Transit", t.imix, 4)}${th
 <li><b>Kalender:</b> Ein Tag bekommt eine Stufe, wenn mindestens 6 seiner Stunden dazugehören. Der rote Punkt markiert Tage mit einem Tagesmittel unter ${pct(o.low)} %, die keine 48 Stunden erreichen.</li>
 <li><b>Schwellen ändern:</b> in Home Assistant über die beiden Zahlen „Schwelle Dunkelflaute“ und „Schwelle angespannt“.</li>
 </ul></div></section></div>${this._foot()}`;
+    }
+
+    /* ---------- Quellen ---------- */
+    _v_quellen() {
+      const want = location.hash.slice(1);
+      if (want && want !== this._shown) {
+        this._shown = want;
+        this._after.push(() => {
+          const el = this._root.getElementById(`q-${want}`);
+          if (el) el.scrollIntoView({ block: "center" });
+        });
+      }
+      const row = (a, b) => (b ? `<div><span>${a}</span><p style="margin:0">${b}</p></div>` : "");
+      const links = (l) => l.map(link).join(", ");
+      return `${this._top("Quellen")}<div class="grid" style="align-content:start">
+<section class="t c12"><h2>So kommen die Zahlen hierher</h2><div class="tx">Netzbetreiber und Behörden messen und veröffentlichen die Daten. ${link("ec")} sammelt und bereinigt sie. Dieses Dashboard ruft sie dort ab und rechnet daraus Summen, Anteile und Dunkelflauten.<br>Energy-Charts nennt seine Quellen je Themenbereich, aber nicht für jede einzelne Zahl. Unter „Ursprung“ stehen deshalb die Quellen, die für den Bereich in Frage kommen.</div></section>
+${TILES.map(([k, name, what, src, own, method]) => `<section class="t c6${want === k ? " hit" : ""}" id="q-${k}"><h2>${name}</h2><div class="src">${row("Werte", esc(what))}${row("Abruf über", k === "pruefung" ? "Fester Vergleichswert aus der Pressemitteilung" : `${link("ec")}, CC BY 4.0`)}${row("Ursprung", links(src))}${row("Methode", method && links(method))}${row("Eigene Rechnung", esc(own))}</div></section>`).join("")}
+<section class="t c12"><h2>Woher andere Energieseiten ihre Werte haben</h2><div class="grid">${SITES.map(([name, url, what, src, note]) => `<div class="c6 src" style="align-content:start;border-top:1px solid var(--line);padding-top:10px"><b><a href="${url}" target="_blank" rel="noopener">${esc(name)}</a></b>${row("Werte", esc(what))}${row("Quellen", links(src))}${row("Hinweis", esc(note))}</div>`).join("")}</div><div class="sm">Laut den Angaben der Seiten selbst, bei Electricity Maps laut dem offenen Programmcode. Stand Dezember 2026. Keine der Seiten misst selbst.</div></section>
+<section class="t c12"><h2>Die Ursprungsquellen</h2><div class="src">${ORIGIN.map(([k, t]) => `<div style="grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)"><p style="margin:0">${link(k)}</p><span style="font-weight:600">${esc(t)}</span></div>`).join("")}</div></section>
+</div>${this._foot()}`;
     }
 
     /* ---------- SVG ---------- */
@@ -600,7 +684,7 @@ ${this._mix("Importmix", "rechnerische Näherung, ohne Transit", t.imix, 4)}${th
         tip: (i) => `<b>${i} % der Stunden</b>${series.map((s) => (s.values.length ? `<br><i class="dot" style="--c:var(--${s.color})"></i>${s.name}: ab ${num(s.values[i])} GW` : "")).join("")}`,
         svg: (h) => {
           const y = (v) => h - 24 - ((h - 34) * (v - a)) / (b - a);
-          let out = this._axis(ticks, y, w, L, (v) => num(v, 0));
+          let out = this._axis(ticks, y, w, L, (v) => num(v, step < 1 ? 2 : 0));
           out += `<line x1="${L}" x2="${w}" y1="${y(0)}" y2="${y(0)}" stroke="var(--dim)" stroke-width="1.5"/>`;
           for (const s of series) out += this._line(s.values.map((v, i) => [x(i), y(v)]), `var(--${s.color})`, 2);
           return out + [0, 25, 50, 75, 100].map((p) => `<text x="${x(p)}" y="${h - 6}" text-anchor="${p === 100 ? "end" : p ? "middle" : "start"}">${p} %</text>`).join("");

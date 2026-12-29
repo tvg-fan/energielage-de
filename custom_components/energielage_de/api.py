@@ -20,6 +20,10 @@ class NoData(ApiError):
     """Die API kennt für diese Anfrage keine Daten."""
 
 
+class Unreachable(ApiError):
+    """Die API antwortet nicht oder meldet einen Serverfehler."""
+
+
 class RateLimited(ApiError):
     """HTTP 429, mit der verlangten Wartezeit."""
 
@@ -47,7 +51,7 @@ class EnergyChartsClient:
             async with self._session.get(
                 f"{API_BASE}/{endpoint}",
                 params=params,
-                timeout=aiohttp.ClientTimeout(total=120),
+                timeout=aiohttp.ClientTimeout(total=60),
             ) as resp:
                 if resp.status == 429:
                     try:
@@ -59,8 +63,14 @@ class EnergyChartsClient:
                     raise RateLimited(wait)
                 if resp.status == 404:
                     raise NoData(f"{endpoint} {params}: keine Daten")
+                if resp.status >= 500:
+                    raise Unreachable(f"HTTP {resp.status}")
                 if resp.status != 200:
                     raise ApiError(f"{endpoint} {params}: HTTP {resp.status}")
                 return json.loads(await resp.read())
-        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+        except TimeoutError as err:
+            raise Unreachable("keine Antwort innerhalb von 60 Sekunden") from err
+        except aiohttp.ClientError as err:
+            raise Unreachable(repr(err)) from err
+        except ValueError as err:
             raise ApiError(f"{endpoint} {params}: {err!r}") from err

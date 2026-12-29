@@ -17,7 +17,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from . import calc
-from .api import ApiError, EnergyChartsClient, NoData, RateLimited
+from .api import ApiError, EnergyChartsClient, NoData, RateLimited, Unreachable
 from .const import (
     ATTRIBUTION,
     CHECK_FROM,
@@ -83,6 +83,8 @@ class Hub:
         self.days: dict[date, dict[str, Any]] = {}
         self.events: list[dict[str, Any]] = []
         self.last_error: str | None = None
+        self.offline_since: float | None = None
+        self._offline = 0
         self._cf: dict[date, list[float | None]] = {}
         self._last: dict[str, float] = {}
         self._fails: dict[str, tuple[int, float]] = {}
@@ -138,6 +140,16 @@ class Hub:
                 await job.run()
             except RateLimited as err:
                 _LOGGER.debug("%s: %s", job.key, err)
+            except Unreachable as err:
+                # Ausfall der Quelle: alles pausiert kurz, statt jeden Block einzeln scheitern zu lassen.
+                self.last_error = str(err)
+                self._failed(job.key)
+                if self._offline == 0:
+                    self.offline_since = time()
+                    _LOGGER.warning("Energy-Charts nicht erreichbar: %s", err)
+                self._offline += 1
+                self._notify()
+                await asyncio.sleep(min(60 * self._offline, 600))
             except ApiError as err:
                 self.last_error = str(err)
                 self._failed(job.key)
@@ -148,12 +160,18 @@ class Hub:
                 self._failed(job.key)
                 _LOGGER.exception("Fehler bei %s", job.key)
             else:
+                if self._offline:
+                    _LOGGER.warning("Energy-Charts ist wieder erreichbar")
+                self._offline = 0
+                self.offline_since = None
+                self.last_error = None
                 self._fails.pop(job.key, None)
                 self._notify()
 
     def _failed(self, key: str) -> None:
         count = self._fails.get(key, (0, 0.0))[0] + 1
-        self._fails[key] = (count, time() + min(300 * 2 ** (count - 1), 21600))
+        self._fails[key] = (count, time() + min(300 * 2 ** (count - 1), 3600))
+        self._last.pop(key, None)
 
     def _due(self, key: str, every: float) -> bool:
         return time() - self._last.get(key, 0) >= every and self._ready(key)
@@ -215,6 +233,7 @@ class Hub:
             "neighbours_done": sum(b[0] in self._done for b in nb),
             "neighbours_total": len(nb),
             "error": self.last_error,
+            "offline_since": self.offline_since,
         }
 
     # ---- Abrufe ----
