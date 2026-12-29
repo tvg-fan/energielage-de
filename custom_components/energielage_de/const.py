@@ -6,7 +6,7 @@ from datetime import date
 from zoneinfo import ZoneInfo
 
 DOMAIN = "energielage_de"
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 TZ = ZoneInfo("Europe/Berlin")
 
 API_BASE = "https://api.energy-charts.info/v2"
@@ -23,6 +23,7 @@ DEFAULT_THRESHOLD_LOW = 6.0  # Dunkelflaute, Mockert et al. 2023
 DEFAULT_THRESHOLD_TENSE = 10.0  # eigene Vorstufe
 
 ATTRIBUTION = "energy-charts.info (Fraunhofer ISE), CC BY 4.0"
+ATTRIBUTION_SMARD = "SMARD.de (Bundesnetzagentur), CC BY 4.0"
 
 # Serie in cbpf -> Länderkürzel in public_power
 COUNTRIES: dict[str, str] = {

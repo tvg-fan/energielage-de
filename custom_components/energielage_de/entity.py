@@ -6,7 +6,7 @@ from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import Entity
 
-from .const import ATTRIBUTION, DOMAIN
+from .const import DOMAIN
 from .hub import SIGNAL_UPDATE, Hub
 
 
@@ -15,7 +15,6 @@ class EnergielageEntity(Entity):
 
     _attr_has_entity_name = True
     _attr_should_poll = False
-    _attr_attribution = ATTRIBUTION
 
     def __init__(self, hub: Hub, key: str) -> None:
         self.hub = hub
@@ -29,6 +28,11 @@ class EnergielageEntity(Entity):
             entry_type=DeviceEntryType.SERVICE,
             configuration_url="https://www.energy-charts.info",
         )
+
+    @property
+    def attribution(self) -> str:
+        """Quelle der gerade geladenen Daten."""
+        return self.hub.attribution
 
     async def async_added_to_hass(self) -> None:
         """Auf neue Daten hören."""
