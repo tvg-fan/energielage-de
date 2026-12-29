@@ -20,6 +20,7 @@ from . import calc
 from .api import ApiError, EnergyChartsClient, NoData, RateLimited, Unreachable
 from .const import (
     ATTRIBUTION,
+    ATTRIBUTION_SMARD,
     CHECK_FROM,
     CHECK_TO,
     CHECK_URL,
@@ -36,6 +37,7 @@ from .const import (
     UNKNOWN,
     WINDOW,
 )
+from .smard import DATASETS as SMARD_DATASETS, SmardClient
 from .statistics import push_statistics
 from .store import Store
 
@@ -48,6 +50,8 @@ LIVE_S = 15 * 60
 NEIGHBOUR_S = 60 * 60
 FORECAST_S = 3 * 60 * 60
 CAPS_S = 24 * 60 * 60
+FALLBACK_AFTER = 2  # Fehlversuche in Folge, bis die Ersatzquelle übernimmt
+SMARD_PAUSE_S = 2
 LEVELS = {0: "keine Daten", 1: "unauffällig", 2: "angespannt", 3: "Dunkelflaute"}
 
 DATASETS = {"de": ("public_power", "de"), "flow": ("cbpf", "de")} | {
@@ -63,6 +67,7 @@ class Job:
 
     key: str
     run: Callable[[], Awaitable[None]]
+    smard: bool = False
 
 
 class Hub:
@@ -72,6 +77,7 @@ class Hub:
         self.hass = hass
         self.entry = entry
         self.client = EnergyChartsClient(async_get_clientsession(hass))
+        self.smard = SmardClient(async_get_clientsession(hass))
         self.store: Store = None  # type: ignore[assignment]
         self.daily: dict[date, dict[str, Any]] = {}
         self.caps: dict[str, list[float]] = {}
@@ -85,6 +91,10 @@ class Hub:
         self.last_error: str | None = None
         self.offline_since: float | None = None
         self._offline = 0
+        self._retry_at = 0.0
+        self._smard_fails = 0
+        self._smard_retry_at = 0.0
+        self.caps_smard = False
         self._cf: dict[date, list[float | None]] = {}
         self._last: dict[str, float] = {}
         self._fails: dict[str, tuple[int, float]] = {}
@@ -101,6 +111,7 @@ class Hub:
         self.store = Store(self.hass.config.path(DB_FILE))
         self.daily = self.store.load_daily()
         self.caps = self.store.get_meta("caps", {})
+        self.caps_smard = self.store.get_meta("caps_smard", False)
         self._done = set(self.store.get_meta("done", []))
         self.low = self.store.get_meta("low", DEFAULT_THRESHOLD_LOW)
         self.tense = self.store.get_meta("tense", DEFAULT_THRESHOLD_TENSE)
@@ -132,9 +143,14 @@ class Hub:
     async def async_run(self) -> None:
         """Endlosschleife: aktuelle Daten zuerst, Historie in den Lücken."""
         while True:
-            job = self._next_job()
+            job = self._next_job() if time() >= self._retry_at else None
+            if job is None and self.fallback and time() >= self._smard_retry_at:
+                job = self._next_smard_job()
+            if job is not None and job.smard:
+                await self._run_smard(job)
+                continue
             if job is None:
-                await asyncio.sleep(20)
+                await asyncio.sleep(5 if self._offline else 20)
                 continue
             try:
                 await job.run()
@@ -149,7 +165,7 @@ class Hub:
                     _LOGGER.warning("Energy-Charts nicht erreichbar: %s", err)
                 self._offline += 1
                 self._notify()
-                await asyncio.sleep(min(60 * self._offline, 600))
+                self._retry_at = time() + min(60 * self._offline, 600)
             except ApiError as err:
                 self.last_error = str(err)
                 self._failed(job.key)
@@ -167,6 +183,31 @@ class Hub:
                 self.last_error = None
                 self._fails.pop(job.key, None)
                 self._notify()
+
+    @property
+    def fallback(self) -> bool:
+        """Energy-Charts ist länger weg, SMARD springt ein."""
+        return self._offline >= FALLBACK_AFTER
+
+    async def _run_smard(self, job: Job) -> None:
+        """Ein Abruf bei SMARD. Fehler dort zählen nicht als Ausfall der Hauptquelle."""
+        try:
+            await job.run()
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:  # noqa: BLE001
+            self._failed(job.key)
+            self._smard_fails += 1
+            self._smard_retry_at = time() + min(60 * self._smard_fails, 600)
+            if isinstance(err, ApiError):
+                _LOGGER.warning("Ersatzquelle: %s", err)
+            else:
+                _LOGGER.exception("Fehler bei %s", job.key)
+        else:
+            self._smard_fails = 0
+            self._fails.pop(job.key, None)
+        self._notify()
+        await asyncio.sleep(SMARD_PAUSE_S)
 
     def _failed(self, key: str) -> None:
         count = self._fails.get(key, (0, 0.0))[0] + 1
@@ -202,6 +243,35 @@ class Hub:
                 )
         return None
 
+    def _next_smard_job(self) -> Job | None:
+        """Dieselbe Reihenfolge wie bei der Hauptquelle, soweit SMARD die Daten hat."""
+        if (not self.caps or self.caps_smard) and self._due("sm:caps", CAPS_S):
+            return Job("sm:caps", self._smard_caps, True)
+        for ds, every in (("de", LIVE_S), ("flow", LIVE_S)):
+            if self._due(f"sm:{ds}", every):
+                return Job(f"sm:{ds}", lambda ds=ds: self._smard_live(ds), True)
+        if self._due("sm:fc", FORECAST_S):
+            return Job("sm:fc", self._smard_forecast, True)
+        for ds in ("at", "lu"):
+            if self._due(f"sm:{ds}", NEIGHBOUR_S):
+                return Job(f"sm:{ds}", lambda ds=ds: self._smard_live(ds), True)
+        for key, ds, first, last in self._history():
+            sm_key = f"sm:{key}"
+            if (
+                ds in SMARD_DATASETS
+                and not key.startswith("rev:")
+                and not {key, sm_key} & self._done
+                and self._ready(sm_key)
+            ):
+                return Job(
+                    sm_key,
+                    lambda sm_key=sm_key, ds=ds, first=first, last=last: self._smard_history(
+                        sm_key, ds, first, last
+                    ),
+                    True,
+                )
+        return None
+
     def _history(self) -> list[tuple[str, str, date, date]]:
         """Monatsblöcke, neueste zuerst, Deutschland vor den Nachbarn."""
         today = datetime.now(TZ).date()
@@ -228,13 +298,17 @@ class Hub:
         de = [b for b in blocks if b[1] in ("de", "flow")]
         nb = [b for b in blocks if b[1] not in ("de", "flow")]
         return {
-            "de_done": sum(b[0] in self._done for b in de),
+            "de_done": sum(self._has(b[0]) for b in de),
             "de_total": len(de),
-            "neighbours_done": sum(b[0] in self._done for b in nb),
+            "neighbours_done": sum(self._has(b[0]) for b in nb),
             "neighbours_total": len(nb),
             "error": self.last_error,
             "offline_since": self.offline_since,
+            "fallback": self.fallback,
         }
+
+    def _has(self, key: str) -> bool:
+        return key in self._done or f"sm:{key}" in self._done
 
     # ---- Abrufe ----
 
@@ -257,14 +331,19 @@ class Hub:
                 ]
             if not caps:
                 raise ApiError("installed_power ohne Werte")
-            changed = caps != self.caps
-            self.caps = caps
-            self.store.set_meta("caps", caps)
-            if changed and self.daily:
-                self._recompute(list(self.daily))
+            self._set_caps(caps, False)
 
         await self.hass.async_add_executor_job(_save)
         self._last["caps"] = time()
+
+    def _set_caps(self, caps: dict[str, list[float]], smard: bool) -> None:
+        changed = caps != self.caps
+        self.caps = caps
+        self.caps_smard = smard
+        self.store.set_meta("caps", caps)
+        self.store.set_meta("caps_smard", smard)
+        if changed and self.daily:
+            self._recompute(list(self.daily))
 
     async def _fetch_live(self, ds: str) -> None:
         """Holt gestern und heute, nach einer Pause auch die Lücke davor."""
@@ -310,9 +389,17 @@ class Hub:
             {"country": country, "start": first.isoformat(), "end": last.isoformat()},
         )
 
+        return await self._save_payload(ds, payload)
+
+    async def _save_payload(
+        self, ds: str, payload: dict[str, Any], src: str | None = None
+    ) -> list[date]:
         def _save() -> list[date]:
             factor = 1000.0 if str(payload.get("unit")).upper() == "GW" else 1.0
             parsed = calc.parse_payload(payload, factor)
+            if src:
+                for raw in parsed.values():
+                    raw["src"] = src
             merged = {
                 d: calc.merge_raw(self.store.get_raw(ds, d), raw)
                 for d, raw in parsed.items()
@@ -323,6 +410,57 @@ class Hub:
             return days
 
         return await self.hass.async_add_executor_job(_save)
+
+    async def _smard_caps(self) -> None:
+        caps = await self.smard.caps(datetime.now(TZ).date())
+        await self.hass.async_add_executor_job(self._set_caps, caps, True)
+        self._last["sm:caps"] = time()
+
+    async def _smard_live(self, ds: str) -> None:
+        """Gestern und heute, nach einer Pause auch die Lücke davor."""
+        today = datetime.now(TZ).date()
+        start = today - timedelta(days=1)
+        meta = f"sm_last:{ds}"
+        if last := await self.hass.async_add_executor_job(self.store.get_meta, meta):
+            start = max(
+                min(start, date.fromisoformat(last) - timedelta(days=1)),
+                today - timedelta(days=31),
+            )
+        self._last[f"sm:{ds}"] = time()
+        days = await self._smard_store(ds, start, today)
+        if days:
+            await self.hass.async_add_executor_job(
+                self.store.set_meta, meta, today.isoformat()
+            )
+
+    async def _smard_history(self, key: str, ds: str, first: date, last: date) -> None:
+        await self._smard_store(ds, first, last)
+        self._done.add(key)
+        await self.hass.async_add_executor_job(
+            self.store.set_meta, "done", sorted(self._done)
+        )
+
+    async def _smard_store(self, ds: str, first: date, last: date) -> list[date]:
+        try:
+            payload = await self.smard.dataset(ds, first, last)
+        except NoData:
+            return []
+        days = await self._save_payload(ds, payload, "smard")
+        if ds in ("de", "flow"):
+            rows = await self.hass.async_add_executor_job(self._stat_rows, days)
+            push_statistics(self.hass, rows)
+        return days
+
+    async def _smard_forecast(self) -> None:
+        today = datetime.now(TZ).date()
+        payload = await self.smard.forecast(today)
+
+        def _save() -> None:
+            self.forecast = calc.parse_payload(payload)
+            self._refresh()
+
+        await self.hass.async_add_executor_job(_save)
+        self._last["sm:fc"] = time()
 
     async def _fetch_forecast(self, kind: str) -> None:
         payload = await self.client.get(
@@ -527,8 +665,21 @@ class Hub:
             "countries": COUNTRY_NAMES,
             "progress": self.progress(),
             "first": min(self.daily).isoformat() if self.daily else None,
-            "attribution": ATTRIBUTION,
+            "attribution": self.attribution,
+            "days": len(self.daily),
+            "smard_days": sum(1 for r in self.daily.values() if r.get("smard")),
+            "caps_smard": self.caps_smard,
         }
+
+    @property
+    def attribution(self) -> str:
+        """Nennt SMARD, sobald Werte von dort enthalten sind."""
+        smard = sum(1 for r in self.daily.values() if r.get("smard"))
+        if not smard:
+            return ATTRIBUTION
+        if smard == len(self.daily):
+            return ATTRIBUTION_SMARD
+        return f"{ATTRIBUTION}; {ATTRIBUTION_SMARD}"
 
     def _rows(self, first: date, last: date, end_ts: float | None = None) -> list[dict]:
         """Tageswerte, am Ende bei Bedarf auf einen Zeitpunkt gekürzt."""

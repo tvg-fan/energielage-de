@@ -79,7 +79,13 @@ def parse_payload(payload: dict[str, Any], factor: float = 1.0) -> dict[date, Ra
 
 def merge_raw(old: RawDay | None, new: RawDay) -> RawDay:
     """Neue Werte gewinnen, vorhandene werden nie durch Lücken ersetzt."""
-    if old is None or old["iv"] != new["iv"]:
+    if old is None:
+        return new
+    # Zwei Quellen werden nie in einem Tag gemischt, weil sie anders abgrenzen.
+    # Die Ersatzquelle verdrängt die Hauptquelle nur, wenn sie weiter reicht.
+    if old.get("src") != new.get("src"):
+        return old if new.get("src") and filled(new) <= filled(old) else new
+    if old["iv"] != new["iv"]:
         return new
     keys = dict(old["k"])
     for key, values in new["k"].items():
@@ -88,7 +94,15 @@ def merge_raw(old: RawDay | None, new: RawDay) -> RawDay:
             keys[key] = values
         else:
             keys[key] = [b if b is not None else a for a, b in zip(prev, values)]
-    return {"iv": new["iv"], "k": keys}
+    return {**new, "k": keys}
+
+
+def filled(raw: RawDay) -> float:
+    """Zeitpunkt des letzten Werts, als Anteil des Tages."""
+    last = max(
+        (i + 1) / len(s) for s in raw["k"].values() for i, v in enumerate(s) if v is not None
+    )
+    return last
 
 
 def at(raw: RawDay | None, key: str, slot: int) -> float | None:
@@ -226,6 +240,7 @@ def aggregate_day(
                 else:
                     _add(xmix, UNKNOWN, slot_exp * h)
     cf = [c for c in cf_slots(de, day, cap)[:stop] if c is not None]
+    smard = any(r is not None and r.get("src") == "smard" for r in (de, flow))
     rnd = lambda d: {k: round(v, 1) for k, v in d.items()}  # noqa: E731
     return {
         "gen": rnd(gen),
@@ -237,6 +252,7 @@ def aggregate_day(
         "residual": round(residual, 1),
         "re_load": round(re_load, 1),
         "re_base": round(re_base, 1),
+        "smard": smard,
         "slots": n,
         "n_load": n_load,
         "n_gen": n_gen,
@@ -268,6 +284,7 @@ def sum_days(rows: list[dict[str, Any]]) -> dict[str, Any]:
         100 * out["re_load"] / out["re_base"] if out["re_base"] > 0 else None
     )
     out["days"] = len(rows)
+    out["smard_days"] = sum(1 for r in rows if r.get("smard"))
     return out
 
 
